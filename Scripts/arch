@@ -1,0 +1,7 @@
+Scripts/
+├── StudyDeckData.ts          # Multi-topic decks (AR, AI, Web3) & review priority sorter
+├── MemoryCard.ts             # Pinch-to-flip (2.5 cm drag filter) & zone drop detection
+├── DeckManager.ts            # Arc spawning, review re-queueing, & live HUD counter
+├── SpatialZoneFeedback.ts    # Breathing halos, hover scale, spin, & drop audio/flash
+├── HeadLockedHUD.ts          # Deadzone lazy-follow billboard for ergonomic eyewear HUD
+└── PalaceAnchorStore.ts      # PersistentStorageSystem save/load for spatial session
