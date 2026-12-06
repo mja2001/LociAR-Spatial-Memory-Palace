@@ -1,0 +1,158 @@
+import { PinchButton } from "SpectaclesInteractionKit.lspkg/Components/UI/PinchButton/PinchButton";
+import { MemoryCard } from "./MemoryCard";
+
+interface FlashcardData {
+  question: string;
+  answer: string;
+}
+
+const DEFAULT_DECK: FlashcardData[] = [
+  {
+    question: "Method of Loci",
+    answer: "Memory technique that anchors facts to physical spatial landmarks.",
+  },
+  {
+    question: "Spatial Anchoring",
+    answer: "Locking 3D digital objects to persistent real-world coordinates.",
+  },
+  {
+    question: "6DoF Tracking",
+    answer: "Tracks both rotation (pitch, yaw, roll) and position (X, Y, Z).",
+  },
+  {
+    question: "SIK Pinch Gesture",
+    answer: "Index-to-thumb pinch detected by hand tracking for direct AR input.",
+  },
+  {
+    question: "Occlusion in AR",
+    answer: "Hiding virtual objects behind real-world surfaces for depth realism.",
+  },
+  {
+    question: "Spaced Repetition",
+    answer: "Reviewing harder cards more frequently to maximize long-term recall.",
+  },
+];
+
+@component
+export class DeckManager extends BaseScriptComponent {
+  @input
+  spawnButton!: PinchButton;
+
+  @input
+  cardTemplate!: SceneObject;
+
+  @input
+  cameraObject!: SceneObject;
+
+  @input
+  progressText!: Text3D;
+
+  @input
+  spawnDistance: number = 60.0; // cm in front of the user
+
+  private queue: FlashcardData[] = [];
+  private totalCards: number = 0;
+  private masteredCount: number = 0;
+  private reviewCount: number = 0;
+  private spawnIndex: number = 0;
+
+  onAwake() {
+    this.queue = [...DEFAULT_DECK];
+    this.totalCards = DEFAULT_DECK.length;
+    this.createEvent("OnStartEvent").bind(() => this.setup());
+  }
+
+  private setup() {
+    if (this.cardTemplate) {
+      this.cardTemplate.enabled = false;
+    }
+
+    this.updateHUD();
+
+    if (this.spawnButton) {
+      this.spawnButton.onButtonPinched.add(() => this.spawnNextCard());
+    }
+  }
+
+  public spawnNextCard() {
+    if (!this.cardTemplate || !this.cameraObject || this.queue.length === 0) {
+      this.updateHUD();
+      return;
+    }
+
+    const cardData = this.queue.shift()!;
+    const spawnedObj = this.getSceneObject().copyWholeHierarchy(this.cardTemplate);
+    spawnedObj.enabled = true;
+
+    // Position in a gentle horizontal arc in front of the user
+    // Note: Lens Studio cameras face along local -Z (transform.back)
+    const camTransform = this.cameraObject.getTransform();
+    const camPos = camTransform.getWorldPosition();
+    const forward = camTransform.back.normalize();
+    const right = camTransform.right.normalize();
+
+    const slotOffset = ((this.spawnIndex % 3) - 1) * 22.0; // -22, 0, +22 cm
+    this.spawnIndex++;
+
+    const spawnPos = camPos
+      .add(forward.uniformScale(this.spawnDistance))
+      .add(right.uniformScale(slotOffset));
+
+    spawnedObj.getTransform().setWorldPosition(spawnPos);
+
+    // Keep card upright and facing the user (+Z FrontText toward camera)
+    const lookDir = camPos.sub(spawnPos);
+    lookDir.y = 0;
+    if (lookDir.length > 0.001) {
+      spawnedObj
+        .getTransform()
+        .setWorldRotation(quat.lookAt(lookDir.normalize(), vec3.up()));
+    }
+
+    const cardScript = this.findMemoryCardComponent(spawnedObj);
+    if (cardScript) {
+      cardScript.init(cardData.question, cardData.answer, (status) => {
+        this.handleCardResolved(cardData, status);
+      });
+    }
+
+    this.updateHUD();
+  }
+
+  private findMemoryCardComponent(root: SceneObject): MemoryCard | null {
+    const direct = root.getComponent(MemoryCard.getTypeName()) as MemoryCard;
+    if (direct) return direct;
+
+    for (let i = 0; i < root.getChildrenCount(); i++) {
+      const childComp = root
+        .getChild(i)
+        .getComponent(MemoryCard.getTypeName()) as MemoryCard;
+      if (childComp) return childComp;
+    }
+    return null;
+  }
+
+  private handleCardResolved(
+    cardData: FlashcardData,
+    status: "mastered" | "review"
+  ) {
+    if (status === "mastered") {
+      this.masteredCount++;
+    } else {
+      this.reviewCount++;
+      this.queue.push(cardData); // Re-queue for another spatial review pass
+    }
+    this.updateHUD();
+  }
+
+  private updateHUD() {
+    if (!this.progressText) return;
+
+    if (this.masteredCount >= this.totalCards) {
+      this.progressText.text = `Palace Complete! ${this.masteredCount}/${this.totalCards}`;
+      return;
+    }
+
+    this.progressText.text = `Mastered: ${this.masteredCount}/${this.totalCards} | Review: ${this.reviewCount} | Deck: ${this.queue.length}`;
+  }
+}
